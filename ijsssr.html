@@ -513,15 +513,22 @@ function formatCertDate(d) {
   return p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : d;
 }
 
+// PNG ki width/height seedha header se padhta hai (jsPDF par depend nahi)
+function getPngSize(data) {
+  const b = atob(data.split(',')[1].substring(0, 40));
+  const u = i => (b.charCodeAt(i) << 24) | (b.charCodeAt(i+1) << 16) | (b.charCodeAt(i+2) << 8) | b.charCodeAt(i+3);
+  return { width: u(16) >>> 0, height: u(20) >>> 0 };
+}
+
 // Image ko bina stretch kiye box me fit karta hai (bottom-center anchor)
 function addImageFitBottom(pdf, data, cx, bottomY, maxW, maxH) {
   if (!data) return;
   try {
-    const p = pdf.getImageProperties(data);
+    const p = getPngSize(data);
     const r = Math.min(maxW / p.width, maxH / p.height);
     const w = p.width * r, h = p.height * r;
     pdf.addImage(data, 'PNG', cx - w / 2, bottomY - h, w, h);
-  } catch (e) { /* image invalid ho to skip */ }
+  } catch (e) { console.error('Image error:', e); }
 }
 
 // Colour wale segments ko wrap + justify karke likhta hai
@@ -593,13 +600,6 @@ async function createPDF(certData) {
   const contentW = pageW - margin * 2;
   const centerX = pageW / 2;
 
-  // ---------- Page border ----------
-  pdf.setDrawColor(0, 0, 0);
-  pdf.setLineWidth(1.2);
-  pdf.rect(22, 22, pageW - 44, pageH - 44);
-  pdf.setLineWidth(0.4);
-  pdf.rect(27, 27, pageW - 54, pageH - 54);
-
   // ---------- Optional watermark ----------
   if (WATERMARK_IMAGE_BASE64) {
     try {
@@ -614,7 +614,7 @@ async function createPDF(certData) {
   const logoBox = 80, logoX = margin, logoY = 44;
   if (LOGO_IMAGE_BASE64) {
     try {
-      const p = pdf.getImageProperties(LOGO_IMAGE_BASE64);
+      const p = getPngSize(LOGO_IMAGE_BASE64);
       const r = Math.min(logoBox / p.width, logoBox / p.height);
       pdf.addImage(LOGO_IMAGE_BASE64, 'PNG', logoX, logoY, p.width * r, p.height * r);
     } catch (e) {}
@@ -672,7 +672,7 @@ async function createPDF(certData) {
   drawRichParagraph(pdf, segments, margin, 295, contentW, 13, 26);
 
   // ---------- Bottom section (fixed position) ----------
-  const sigLineY = 720;          // signature line
+  const sigLineY = 745;          // signature line
   const colW = 160;
   const leftCX  = margin + colW / 2;
   const rightCX = pageW - margin - colW / 2;
@@ -682,7 +682,7 @@ async function createPDF(certData) {
   pdf.setLineWidth(0.6);
 
   // left editor
-  addImageFitBottom(pdf, SIGNATURE_1_BASE64, leftCX, sigLineY - 3, 110, 48);
+  addImageFitBottom(pdf, SIGNATURE_1_BASE64, leftCX, sigLineY - 3, 120, 55);
   pdf.line(leftCX - colW / 2, sigLineY, leftCX + colW / 2, sigLineY);
   pdf.setFont("times", "bold");   pdf.setFontSize(11);
   pdf.text("Dr. Ashish Kumar Shukla", leftCX, sigLineY + 15, { align: 'center' });
@@ -692,7 +692,7 @@ async function createPDF(certData) {
   pdf.text("editors@ijsssr.com", leftCX, sigLineY + 41, { align: 'center' });
 
   // right editor
-  addImageFitBottom(pdf, SIGNATURE_2_BASE64, rightCX, sigLineY - 3, 110, 48);
+  addImageFitBottom(pdf, SIGNATURE_2_BASE64, rightCX, sigLineY - 3, 120, 55);
   pdf.line(rightCX - colW / 2, sigLineY, rightCX + colW / 2, sigLineY);
   pdf.setFont("times", "bold");   pdf.setFontSize(11);
   pdf.text("Dr. Gagan Prit Kaur", rightCX, sigLineY + 15, { align: 'center' });
@@ -710,7 +710,7 @@ async function createPDF(certData) {
 
   // footer note
   pdf.setFontSize(8);
-  pdf.text("This is a computer-generated certificate and can be verified through the QR code.", centerX, pageH - 38, { align: 'center' });
+  pdf.text("This is a computer-generated certificate and can be verified through the QR code.", centerX, pageH - 24, { align: 'center' });
 
   pdf.save(`${certData.certNo}.pdf`);
 }
