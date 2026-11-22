@@ -505,7 +505,8 @@ async function generateCertificatesData() {
 // Sirf Title, Author, Issue/Volume aur Paper ID colour me; baki sab black
 // =========================================================
 const PDF_BLACK = [0, 0, 0];
-const PDF_BLUE  = [0, 32, 96];   // highlight colour
+const PDF_BLUE  = [0, 32, 96];
+const PDF_GREEN = [43, 83, 54];  // journal name (#2B5336)   // highlight colour
 
 function formatCertDate(d) {
   if (!d) return "";
@@ -624,9 +625,11 @@ async function createPDF(certData) {
   pdf.setTextColor(...PDF_BLACK);
   pdf.setFont("times", "bold");
   pdf.setFontSize(19);
+  pdf.setTextColor(...PDF_GREEN);
   pdf.text("International Journal of Science and", titleCX, 70, { align: 'center' });
   pdf.text("Social Science Research (IJSSSR)", titleCX, 93, { align: 'center' });
 
+  pdf.setTextColor(...PDF_BLACK);
   pdf.setFont("times", "italic");
   pdf.setFontSize(10.5);
   pdf.text("UGC Approved Peer Reviewed (Refereed) Journal", titleCX, 111, { align: 'center' });
@@ -653,9 +656,9 @@ async function createPDF(certData) {
   // ---------- Heading ----------
   pdf.setFont("times", "bold");
   pdf.setFontSize(25);
-  pdf.text("CERTIFICATE OF PUBLICATION", centerX, 236, { align: 'center' });
+  pdf.text("CERTIFICATE OF PUBLICATION", centerX, 290, { align: 'center' });
   pdf.setLineWidth(0.8);
-  pdf.line(centerX - 130, 246, centerX + 130, 246);
+  pdf.line(centerX - 130, 300, centerX + 130, 300);
 
   // ---------- Body paragraph ----------
   const segments = [
@@ -669,7 +672,7 @@ async function createPDF(certData) {
     { text: certData.paperId, bold: true, color: PDF_BLUE },
     { text: "." }
   ];
-  drawRichParagraph(pdf, segments, margin, 295, contentW, 13, 26);
+  drawRichParagraph(pdf, segments, margin, 352, contentW, 13, 26);
 
   // ---------- Bottom section (fixed position) ----------
   const sigLineY = pageH - 100;   // page ke neeche se relative
