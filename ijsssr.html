@@ -611,7 +611,7 @@ async function createPDF(certData) {
   }
 
   // ---------- Header: logo (left) + journal name (center of remaining space) ----------
-  const logoBox = 80, logoX = margin, logoY = 44;
+  const logoBox = 60, logoX = margin, logoY = 54;
   if (LOGO_IMAGE_BASE64) {
     try {
       const p = getPngSize(LOGO_IMAGE_BASE64);
