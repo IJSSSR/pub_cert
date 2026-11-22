@@ -501,220 +501,217 @@ async function generateCertificatesData() {
 }
 
 // =========================================================
-// Create PDF with Fixed Bottom Section
+// PROFESSIONAL CERTIFICATE PDF  (replace old createPDF with this block)
+// Sirf Title, Author, Issue/Volume aur Paper ID colour me; baki sab black
 // =========================================================
+const PDF_BLACK = [0, 0, 0];
+const PDF_BLUE  = [0, 32, 96];   // highlight colour
+
+function formatCertDate(d) {
+  if (!d) return "";
+  const p = d.split("-");
+  return p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : d;
+}
+
+// Image ko bina stretch kiye box me fit karta hai (bottom-center anchor)
+function addImageFitBottom(pdf, data, cx, bottomY, maxW, maxH) {
+  if (!data) return;
+  try {
+    const p = pdf.getImageProperties(data);
+    const r = Math.min(maxW / p.width, maxH / p.height);
+    const w = p.width * r, h = p.height * r;
+    pdf.addImage(data, 'PNG', cx - w / 2, bottomY - h, w, h);
+  } catch (e) { /* image invalid ho to skip */ }
+}
+
+// Colour wale segments ko wrap + justify karke likhta hai
+function drawRichParagraph(pdf, segments, x, y, maxWidth, fontSize, lineHeight) {
+  pdf.setFontSize(fontSize);
+
+  // 1) segments -> words (punctuation apne word se chipka rehta hai)
+  const words = [];
+  let cur = [];
+  segments.forEach(seg => {
+    seg.text.split(/(\s+)/).forEach(piece => {
+      if (piece === "") return;
+      if (/^\s+$/.test(piece)) {
+        if (cur.length) { words.push(cur); cur = []; }
+      } else {
+        cur.push({ text: piece, bold: !!seg.bold, color: seg.color || PDF_BLACK });
+      }
+    });
+  });
+  if (cur.length) words.push(cur);
+
+  // 2) width measure
+  const measurePart = p => {
+    pdf.setFont("times", p.bold ? "bold" : "normal");
+    return pdf.getTextWidth(p.text);
+  };
+  words.forEach(w => { w.width = w.reduce((s, p) => s + measurePart(p), 0); });
+  pdf.setFont("times", "normal");
+  const spaceW = pdf.getTextWidth(" ");
+
+  // 3) lines banana
+  const lines = [];
+  let line = [], lineW = 0;
+  words.forEach(w => {
+    const add = line.length ? spaceW + w.width : w.width;
+    if (line.length && lineW + add > maxWidth) {
+      lines.push(line); line = [w]; lineW = w.width;
+    } else { line.push(w); lineW += add; }
+  });
+  if (line.length) lines.push(line);
+
+  // 4) draw (last line ko chhod ke justify)
+  lines.forEach((ln, idx) => {
+    const isLast = idx === lines.length - 1;
+    const wordsW = ln.reduce((s, w) => s + w.width, 0);
+    const gap = (!isLast && ln.length > 1) ? (maxWidth - wordsW) / (ln.length - 1) : spaceW;
+    let cx = x;
+    ln.forEach(w => {
+      w.forEach(p => {
+        pdf.setFont("times", p.bold ? "bold" : "normal");
+        pdf.setTextColor(...p.color);
+        pdf.text(p.text, cx, y);
+        cx += pdf.getTextWidth(p.text);
+      });
+      cx += gap;
+    });
+    y += lineHeight;
+  });
+  return y;
+}
+
 async function createPDF(certData) {
   const { jsPDF } = window.jspdf;
-  
-  const pdf = new jsPDF({
-    orientation: 'portrait',
-    unit: 'px',
-    format: 'a4'
-  });
-  
-  const pageWidth = pdf.internal.pageSize.getWidth();
-  const pageHeight = pdf.internal.pageSize.getHeight();
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: 'a4' });
+
+  const pageW = pdf.internal.pageSize.getWidth();    // ~595
+  const pageH = pdf.internal.pageSize.getHeight();   // ~842
   const margin = 50;
-  const contentWidth = pageWidth - (margin * 2);
-  
-  // Set font
-  pdf.setFont("Times", "Roman");
-  
-  // Watermark (अगर दिया है तो)
-  
-  // Logo (अगर दिया है तो)
-  if(LOGO_IMAGE_BASE64) {
+  const contentW = pageW - margin * 2;
+  const centerX = pageW / 2;
+
+  // ---------- Page border ----------
+  pdf.setDrawColor(0, 0, 0);
+  pdf.setLineWidth(1.2);
+  pdf.rect(22, 22, pageW - 44, pageH - 44);
+  pdf.setLineWidth(0.4);
+  pdf.rect(27, 27, pageW - 54, pageH - 54);
+
+  // ---------- Optional watermark ----------
+  if (WATERMARK_IMAGE_BASE64) {
     try {
-      pdf.addImage(LOGO_IMAGE_BASE64, 'PNG', 40, 30, 70, 70);
-    } catch(e) {
-      // Placeholder
-      pdf.setDrawColor(200, 200, 200);
-      pdf.setFillColor(250, 250, 250);
-      pdf.roundedRect(40, 30, 70, 70, 5, 5, 'FD');
-    }
-  } else {
-    pdf.setDrawColor(200, 200, 200);
-    pdf.setFillColor(250, 250, 250);
-    pdf.roundedRect(40, 30, 70, 70, 5, 5, 'FD');
+      pdf.saveGraphicsState();
+      pdf.setGState(new pdf.GState({ opacity: 0.07 }));
+      addImageFitBottom(pdf, WATERMARK_IMAGE_BASE64, centerX, pageH / 2 + 150, 300, 300);
+      pdf.restoreGraphicsState();
+    } catch (e) {}
   }
-  
-  // ISSN
-  pdf.setTextColor(0, 51, 102);
-  pdf.setFontSize(11);
-  pdf.text("ISSN: 2583-7877", pageWidth - 120, 50);
-  
-  // Journal Name
-  pdf.setTextColor(0, 51, 0);
-  pdf.setFontSize(24);
-  pdf.setFont("Times", "bold");
-  pdf.text("International Journal of Science and", pageWidth/2, 120, { align: 'center' });
-  pdf.text("Social Science Research (IJSSSR)", pageWidth/2, 145, { align: 'center' });
-  
-  pdf.setFontSize(12);
-  pdf.setFont("Times", "italic");
-  pdf.text("UGC Approved Peer Reviewed (Refereed) Journal", pageWidth/2, 170, { align: 'center' });
-  
-  pdf.setFont("Times", "normal");
-  pdf.setTextColor(0, 51, 0);
-  pdf.textWithLink("www.ijsssr.com", pageWidth/2, 190, { align: 'center', url: 'https://www.ijsssr.com' });
-  
-  // Divider
-  pdf.setDrawColor(0, 100, 0);
-  pdf.setLineWidth(2);
-  pdf.line(margin, 210, pageWidth - margin, 210);
-  
-  // Meta Info
-  pdf.setTextColor(0, 51, 102);
-  pdf.setFontSize(11);
-  pdf.setFont("Times", "bold");
-  pdf.text(`Certificate No.: ${certData.certNo}`, margin, 240);
-  pdf.text(`Date: ${certData.date}`, pageWidth - 120, 240);
-  
-  // Certificate Header
-  pdf.setTextColor(0, 94, 0);
-  pdf.setFontSize(26);
-  pdf.setFont("Times", "bold");
-  pdf.text("CERTIFICATE OF PUBLICATION", pageWidth/2, 300, { align: 'center' });
-  
-  // =========================================================
-  // MAIN CONTENT - PERFECT FORMATTING
-  // =========================================================
-  
-  let yPos = 350;
-  const lineHeight = 22; // अच्छी spacing
-  const normalColor = '#000000';
-  const highlightColor = '#002060'; // सिर्फ इन्हें ब्लू रखना है
-  
-  // Create the complete paragraph text
-  const paragraphText = `This is to certify that ${certData.author}, ${certData.affiliation} has published a paper/article entitled "${certData.title}" in the issue Vol. ${certData.volume} No. ${certData.issue}, ${certData.quarter} ${certData.year} with paper ID ${certData.paperId}.`;
-  
-  // Split text into lines - Font size 12 (थोड़ा बड़ा)
-  pdf.setFontSize(12);
-  
-  const textLines = pdf.splitTextToSize(paragraphText, contentWidth);
-  
-  // Print each line with proper highlighting
-  for (let i = 0; i < textLines.length; i++) {
-    const line = textLines[i];
-    
-    // Check what this line contains and apply colors accordingly
-    if (line.includes(certData.author) && !line.includes(certData.affiliation.substring(0, 15))) {
-      // Line contains author name (but not affiliation)
-      const beforeAuthor = line.substring(0, line.indexOf(certData.author));
-      const afterAuthor = line.substring(line.indexOf(certData.author) + certData.author.length);
-      
-      // Before author - normal black
-      pdf.setFont("Times", "normal");
-      pdf.setTextColor(normalColor);
-      pdf.text(beforeAuthor, margin, yPos);
-      
-      // Author name - blue bold
-      const beforeWidth = pdf.getTextWidth(beforeAuthor);
-      pdf.setFont("Times", "bold");
-      pdf.setTextColor(highlightColor);
-      pdf.text(certData.author, margin + beforeWidth, yPos);
-      
-      // After author - normal black
-      const authorWidth = pdf.getTextWidth(certData.author);
-      pdf.setFont("Times", "normal");
-      pdf.setTextColor(normalColor);
-      pdf.text(afterAuthor, margin + beforeWidth + authorWidth, yPos);
-    }
-    else if (line.includes(certData.affiliation.substring(0, 20)) && !line.includes('"' + certData.title.substring(0, 10))) {
-      // Line contains affiliation - blue bold
-      pdf.setFont("Times", "bold");
-      pdf.setTextColor(highlightColor);
-      pdf.text(line, margin, yPos);
-    }
-    else if (line.includes('"' + certData.title.substring(0, 10))) {
-      // Line contains paper title - blue bold
-      pdf.setFont("Times", "bold");
-      pdf.setTextColor(highlightColor);
-      pdf.text(line, margin, yPos);
-    }
-    else if (line.includes(`Vol. ${certData.volume}`) || line.includes(certData.paperId)) {
-      // Line contains issue details or paper ID - blue bold
-      pdf.setFont("Times", "bold");
-      pdf.setTextColor(highlightColor);
-      pdf.text(line, margin, yPos);
-    }
-    else {
-      // Normal text - black
-      pdf.setFont("Times", "normal");
-      pdf.setTextColor(normalColor);
-      pdf.text(line, margin, yPos);
-    }
-    
-    yPos += lineHeight;
-  }
-  
-  // Add some space before bottom section
-  yPos += 15;
-  
-  // =========================================================
-  // BOTTOM SECTION - FIXED POSITION
-  // =========================================================
-  
-  // Fixed bottom position
-  const bottomY = pageHeight - 120;
-  
-  // Left Editor (Dr. Ashish Kumar Shukla)
-  if(SIGNATURE_1_BASE64) {
+
+  // ---------- Header: logo (left) + journal name (center of remaining space) ----------
+  const logoBox = 80, logoX = margin, logoY = 44;
+  if (LOGO_IMAGE_BASE64) {
     try {
-      pdf.addImage(SIGNATURE_1_BASE64, 'PNG', margin, bottomY - 30, 80, 30);
-    } catch(e) {
-      pdf.setDrawColor(200, 200, 200);
-      pdf.setFillColor(250, 250, 250);
-      pdf.roundedRect(margin, bottomY - 20, 80, 30, 5, 5, 'FD');
-    }
-  } else {
-    pdf.setDrawColor(200, 200, 200);
-    pdf.setFillColor(250, 250, 250);
-    pdf.roundedRect(margin, bottomY - 20, 80, 30, 5, 5, 'FD');
+      const p = pdf.getImageProperties(LOGO_IMAGE_BASE64);
+      const r = Math.min(logoBox / p.width, logoBox / p.height);
+      pdf.addImage(LOGO_IMAGE_BASE64, 'PNG', logoX, logoY, p.width * r, p.height * r);
+    } catch (e) {}
   }
-  
-  pdf.setTextColor(0, 0, 0);
+
+  const titleCX = (logoX + logoBox + (pageW - margin)) / 2;   // logo ke baad ka center
+  pdf.setTextColor(...PDF_BLACK);
+  pdf.setFont("times", "bold");
+  pdf.setFontSize(19);
+  pdf.text("International Journal of Science and", titleCX, 70, { align: 'center' });
+  pdf.text("Social Science Research (IJSSSR)", titleCX, 93, { align: 'center' });
+
+  pdf.setFont("times", "italic");
+  pdf.setFontSize(10.5);
+  pdf.text("UGC Approved Peer Reviewed (Refereed) Journal", titleCX, 111, { align: 'center' });
+
+  pdf.setFont("times", "normal");
+  pdf.setFontSize(10.5);
+  pdf.textWithLink("www.ijsssr.com", titleCX, 125, { align: 'center', url: 'https://www.ijsssr.com' });
+
+  // double rule
+  pdf.setDrawColor(0, 0, 0);
+  pdf.setLineWidth(1.6);
+  pdf.line(margin, 142, pageW - margin, 142);
+  pdf.setLineWidth(0.5);
+  pdf.line(margin, 146, pageW - margin, 146);
+
+  // ---------- Meta row ----------
+  pdf.setFont("times", "bold");
   pdf.setFontSize(11);
-  pdf.setFont("Times", "bold");
-  pdf.text("Dr. Ashish Kumar Shukla", margin, bottomY + 20);
-  pdf.setFont("Times", "normal");
-  pdf.text("Editor-in-Chief", margin, bottomY + 35);
-  pdf.setTextColor(0, 51, 102);
+  pdf.setTextColor(...PDF_BLACK);
+  pdf.text(`Certificate No.: ${certData.certNo}`, margin, 170);
+  pdf.text("ISSN: 2583-7877", centerX, 170, { align: 'center' });
+  pdf.text(`Date: ${formatCertDate(certData.date)}`, pageW - margin, 170, { align: 'right' });
+
+  // ---------- Heading ----------
+  pdf.setFont("times", "bold");
+  pdf.setFontSize(25);
+  pdf.text("CERTIFICATE OF PUBLICATION", centerX, 236, { align: 'center' });
+  pdf.setLineWidth(0.8);
+  pdf.line(centerX - 130, 246, centerX + 130, 246);
+
+  // ---------- Body paragraph ----------
+  const segments = [
+    { text: "This is to certify that " },
+    { text: certData.author, bold: true, color: PDF_BLUE },
+    { text: ", " + certData.affiliation + " has published a paper/article entitled " },
+    { text: `"${certData.title}"`, bold: true, color: PDF_BLUE },
+    { text: " in the issue " },
+    { text: `Vol. ${certData.volume}, No. ${certData.issue} (${certData.quarter} ${certData.year})`, bold: true, color: PDF_BLUE },
+    { text: " with Paper ID " },
+    { text: certData.paperId, bold: true, color: PDF_BLUE },
+    { text: "." }
+  ];
+  drawRichParagraph(pdf, segments, margin, 295, contentW, 13, 26);
+
+  // ---------- Bottom section (fixed position) ----------
+  const sigLineY = 720;          // signature line
+  const colW = 160;
+  const leftCX  = margin + colW / 2;
+  const rightCX = pageW - margin - colW / 2;
+
+  pdf.setTextColor(...PDF_BLACK);
+  pdf.setDrawColor(0, 0, 0);
+  pdf.setLineWidth(0.6);
+
+  // left editor
+  addImageFitBottom(pdf, SIGNATURE_1_BASE64, leftCX, sigLineY - 3, 110, 48);
+  pdf.line(leftCX - colW / 2, sigLineY, leftCX + colW / 2, sigLineY);
+  pdf.setFont("times", "bold");   pdf.setFontSize(11);
+  pdf.text("Dr. Ashish Kumar Shukla", leftCX, sigLineY + 15, { align: 'center' });
+  pdf.setFont("times", "normal"); pdf.setFontSize(10.5);
+  pdf.text("Editor-in-Chief", leftCX, sigLineY + 28, { align: 'center' });
   pdf.setFontSize(10);
-  pdf.text("editors@ijsssr.com", margin, bottomY + 50);
-  
-  // QR Code
-  pdf.addImage(certData.qrDataURL, 'PNG', pageWidth/2 - 35, bottomY - 10, 65, 65);
-  pdf.setTextColor(51, 51, 51);
+  pdf.text("editors@ijsssr.com", leftCX, sigLineY + 41, { align: 'center' });
+
+  // right editor
+  addImageFitBottom(pdf, SIGNATURE_2_BASE64, rightCX, sigLineY - 3, 110, 48);
+  pdf.line(rightCX - colW / 2, sigLineY, rightCX + colW / 2, sigLineY);
+  pdf.setFont("times", "bold");   pdf.setFontSize(11);
+  pdf.text("Dr. Gagan Prit Kaur", rightCX, sigLineY + 15, { align: 'center' });
+  pdf.setFont("times", "normal"); pdf.setFontSize(10.5);
+  pdf.text("Editor-in-Chief", rightCX, sigLineY + 28, { align: 'center' });
   pdf.setFontSize(10);
-  pdf.text("Verified Published Article", pageWidth/2, bottomY + 65, { align: 'center' });
-  
-  // Right Editor (Dr. Gagan Prit Kaur)
-  if(SIGNATURE_2_BASE64) {
-    try {
-      pdf.addImage(SIGNATURE_2_BASE64, 'PNG', pageWidth - margin - 80, bottomY - 30, 80, 30);
-    } catch(e) {
-      pdf.setDrawColor(200, 200, 200);
-      pdf.setFillColor(250, 250, 250);
-      pdf.roundedRect(pageWidth - margin - 80, bottomY - 20, 80, 30, 5, 5, 'FD');
-    }
-  } else {
-    pdf.setDrawColor(200, 200, 200);
-    pdf.setFillColor(250, 250, 250);
-    pdf.roundedRect(pageWidth - margin - 80, bottomY - 20, 80, 30, 5, 5, 'FD');
-  }
-  
-  pdf.setTextColor(0, 0, 0);
-  pdf.setFontSize(11);
-  pdf.setFont("Times", "bold");
-  pdf.text("Dr. Gagan Prit Kaur", pageWidth - margin - 80, bottomY + 20);
-  pdf.setFont("Times", "normal");
-  pdf.text("Editor-in-Chief", pageWidth - margin - 80, bottomY + 35);
-  pdf.setTextColor(0, 51, 102);
-  pdf.setFontSize(10);
-  pdf.text("editorinchief@ijsssr.com", pageWidth - margin - 80, bottomY + 50);
-  
-  // Save PDF
+  pdf.text("editorinchief@ijsssr.com", rightCX, sigLineY + 41, { align: 'center' });
+
+  // QR (center)
+  const qrSize = 72;
+  pdf.addImage(certData.qrDataURL, 'PNG', centerX - qrSize / 2, sigLineY - qrSize + 8, qrSize, qrSize);
+  pdf.setFont("times", "normal");
+  pdf.setFontSize(9.5);
+  pdf.text("Scan to verify published article", centerX, sigLineY + 20, { align: 'center' });
+
+  // footer note
+  pdf.setFontSize(8);
+  pdf.text("This is a computer-generated certificate and can be verified through the QR code.", centerX, pageH - 38, { align: 'center' });
+
   pdf.save(`${certData.certNo}.pdf`);
 }
 
